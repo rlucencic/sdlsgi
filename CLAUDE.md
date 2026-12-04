@@ -1,0 +1,30 @@
+# sdlsgi: Silicon Graphics' IRIS Indigo with SDL 3
+
+The SGI workstation emulator (the IRIS Indigo R3000, IP12, first) on the
+shared desktop runtime `../sdlemu` (its CLAUDE.md: the runtime, the Pi, the
+console, the matrix). **The machine is esp32sgi's** (`../esp32sgi`: its
+components, CLAUDE.md, TODO.md, plan and hardware reference): the user's
+order (2026-12-04) puts the Tab5 first. This repo is the SDL glue
+(`src/main.c`, `src/settings.c`) and its own `TODO.md`.
+
+## Build and run
+
+```sh
+PKG_CONFIG_PATH=~/.local/sdl3/lib/pkgconfig cmake -S . -B build -G Ninja && cmake --build build
+build/sdlsgi --help
+```
+
+SDL 3 in `~/.local/sdl3` on the Linux PC (`LD_LIBRARY_PATH` to its `lib`
+to run); headless: `SDL_VIDEO_DRIVER=offscreen`, a scratch data folder
+(`-d`) and settings (`XDG_CONFIG_HOME`), the console on its own port (`-p`).
+The Pi: `../sdlemu/tools/pi.sh sdlsgi build` (it syncs esp32sgi too).
+The boot PROM goes in `~/sdlemu/sgi/roms/` (`ip12prom.bin` or MAME's
+names; either byte order). Settings section `sgi`: Model, Memory (16-96
+MB).
+
+## Working with the user
+
+- Expects changes built and checked (here, then the Pi), then a short
+  report of what was verified and what wasn't.
+- Local commits in logical increments on `main`; a push, and a GitHub repo
+  to push to, only when asked.
