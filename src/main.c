@@ -7,7 +7,8 @@
  * (platform independent; the Tab5's project comes first), the serial chip
  * and the terminal esp32emu's. This file plugs it in: memory, settings, the
  * boot PROM from ~/sdlemu/sgi/roms, the NVRAM in the data folder, serial
- * port 1 to the log and the console, status.
+ * port 1 to the log and the console, the SCSI drives on images in
+ * ~/sdlemu/sgi, status.
  *
  * Where it stands (esp32sgi's TODO.md): the PROM runs on serial port 1 (its
  * console without graphics, which isn't emulated yet); the window shows a
@@ -27,6 +28,7 @@
 #include "ip12.h"
 #include "settings.h"
 #include "sgi.h"
+#include "sgi_storage.h"
 #include "term.h"
 
 static const char *TAG = "main";
@@ -51,9 +53,12 @@ static void reserve_memory(void)
     EMU_LOGI(TAG, "RAM 96 MB %s", s_ram && s_mach && s_cache && s_sram ? "ok" : "MISSING");
 }
 
+/* The SCSI drives (sgi_storage.h): images read and written in place, no
+ * bounce buffer needed on the desktop */
 static void storage(bool sd_card)
 {
     (void)sd_card;
+    sgi_storage_init(NULL, 0);
 }
 
 /* ---- The boot PROM: from the machine's roms/ folder, by name (ours,
@@ -324,6 +329,7 @@ static bool start(void)
     }
     ip12_config_t cfg = { .prom = s_prom, .cache_mem = s_cache, .sram = s_sram, .nvram = s_nvram,
                           .log = machine_log, .serial_tx = serial_tx, .time_now = host_time };
+    sgi_storage_bus(cfg.scsi);
     if (!ip12_memory_banks(settings.ram_mb, cfg.bank_mb)) {
         emu_set_message("No Indigo has that much memory.");
         return false;
@@ -387,20 +393,76 @@ static void render_line(int y, uint16_t *dst)
     term_render_line(&s_term, y, dst);
 }
 
-/* ---- The data folder: sgi/, its roms/ the boot PROM's (no drives yet:
- * SCSI is phase 5) ---- */
+/* ---- The data folder: sgi/ (its roms/ the boot PROM's): images for the
+ * four drives (Disk 1 at SCSI ID 1, Disk 2 at 2, the CD-ROM at 4, the
+ * floppy at 3); blank disks the size of SGI's, blank floppies ---- */
 
-static const char *const extensions[] = { ".img", ".iso", NULL };
+static const char *const extensions[] = { ".img", ".iso", ".raw", ".hd", ".flp", NULL };
+static const char *const drive_names[] = { "Disk 1", "Disk 2", "CD-ROM", "Floppy" };
+static disks_size_t s_sizes[8];
 
-static const disks_config_t disks = {
+static bool drive_insert(int drive, const char *path)
+{
+    return sgi_storage_insert(drive, path);
+}
+
+static bool drive_accepts(int drive, const char *name)
+{
+    if (sgi_storage_kind(drive) != SGI_DRIVE_FLOPPY) {
+        return true;
+    }
+    char path[1300];
+    struct stat st;
+    disks_path(path, sizeof(path), name);
+    return stat(path, &st) == 0 && (st.st_size == 737280 || st.st_size == 1474560);
+}
+
+static bool drive_takes_blank(int drive)
+{
+    return sgi_storage_kind(drive) != SGI_DRIVE_CDROM;
+}
+
+static uint32_t drive_default_size(int drive)
+{
+    return sgi_storage_kind(drive) == SGI_DRIVE_FLOPPY ? 1474560u : (uint32_t)sgi_blank_sizes[0].bytes;
+}
+
+static bool drive_create(const char *path, uint32_t bytes)
+{
+    return sgi_storage_create(path, bytes);
+}
+
+static disks_config_t disks = {
     .folder = "sgi",
     .extensions = extensions,
-    .description = "Disk images (.IMG, .ISO)",
-    .title = "Disks",
-    .button = "Disks",
+    .description = "Disk, CD-ROM and floppy images (.IMG, .ISO, .RAW, .HD, .FLP)",
+    .title = "SCSI drives",
+    .button = "Drives",
     .nvs_namespace = "sgidisks",
-    .drives = 0,
+    .drives = SGI_STORAGE_DRIVES,
+    .drive_names = drive_names,
+    .new_prefix = "BLANK",
+    .new_extension = ".img",
+    .sizes = s_sizes,
+    .max_upload = 4ull * 1024 * 1024 * 1024,
+    .insert = drive_insert,
+    .eject = sgi_storage_eject,
+    .path = sgi_storage_path,
+    .write_protected = sgi_storage_write_protected,
+    .create = drive_create,
+    .accepts = drive_accepts,
+    .takes_blank = drive_takes_blank,
+    .default_size = drive_default_size,
 };
+
+static void disks_sizes(void)
+{
+    for (int i = 0; i < sgi_blank_size_count && i < 8; i++) {
+        s_sizes[i].bytes = (uint32_t)sgi_blank_sizes[i].bytes;
+        s_sizes[i].label = sgi_blank_sizes[i].label;
+    }
+    disks.size_count = sgi_blank_size_count < 8 ? sgi_blank_size_count : 8;
+}
 
 /* ---- Setup screen choices: Model (the Indigo R3000), Memory ---- */
 
@@ -487,9 +549,13 @@ static void status(emu_json_t *j, int section)
     }
     const sgi_model_info_t *m = sgi_model_info(settings.model);
     char text[512];
-    snprintf(text, sizeof(text), "%s (%s): %s, %u MB <span class=\"dim\">(no graphics, SCSI targets, Ethernet or "
-             "keyboard yet: esp32sgi's TODO.md)</span>", m->name, m->board, m->cpu, (unsigned)settings.ram_mb);
+    snprintf(text, sizeof(text), "%s (%s): %s, %u MB <span class=\"dim\">(no graphics, network or keyboard yet: "
+             "esp32sgi's TODO.md)</span>", m->name, m->board, m->cpu, (unsigned)settings.ram_mb);
     emu_json_row(j, "System", text);
+    for (int d = 0; d < SGI_STORAGE_DRIVES; d++) {
+        sgi_storage_status(d, text, sizeof(text));
+        emu_json_row(j, sgi_storage_drive_name(d), text);
+    }
     if (s_prom_ok) {
         snprintf(text, sizeof(text), "%s: %s", s_prom_file, s_prom_known ? s_prom_known->banner : "a dump not in the table");
     } else {
@@ -539,5 +605,6 @@ static const emu_machine_t machine = {
 
 int main(int argc, char **argv)
 {
+    disks_sizes();
     return emu_main(&machine, argc, argv);
 }
