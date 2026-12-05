@@ -252,7 +252,7 @@ static bool typing(void)
     bool busy = s_type_head != s_type_tail;
     pthread_mutex_unlock(&s_type_mutex);
     if (!busy && s_running) {
-        const z8530_channel_t *c = &s_mach->scc[1].ch[Z8530_B];
+        const z8530_channel_t *c = &s_mach->scc[1].z.ch[Z8530_B];
         busy = c->rx_head != c->rx_tail || c->rx_n > 0;
     }
     return busy;
