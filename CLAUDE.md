@@ -23,12 +23,13 @@ names; either byte order). Settings section `sgi`: Model, Memory (16-96
 MB). The NVRAM: `<data>/sgi/ip12-nvram.bin`. The window is a terminal on
 serial port 1 (the PROM's console); the console's `T <text>` types into it
 (`\n` Return), `Y` shows its output. The PROM's menu comes ~31 s after the
-start (its diagnostics, real time). Needs esp32emu's `z8530`, `term` and
-`scsi`. The SCSI drives (esp32sgi's `sgi_storage.c`): images in
+start (its diagnostics, real time). Needs esp32emu's `z8530`, `term`,
+`scsi` and `diskspace`. The SCSI drives (esp32sgi's `sgi_storage.c`): images in
 `~/sdlemu/sgi` for Disk 1 (SCSI ID 1), Disk 2 (2), the CD-ROM (4, 512-byte
 blocks) and the floppy (3); `F 0 +` makes a blank 1.05 GB disk in Disk 1,
 `F 2 <path>` inserts IRIX's CD; IRIX's install: esp32sgi's
-`docs/irix-install.md`.
+`docs/irix-install.md`. The web page shows each drive's free space (its
+EFS or FAT) and, while IRIX runs from Disk 1, its Free RAM.
 
 ## Working with the user
 
