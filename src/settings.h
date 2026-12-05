@@ -7,6 +7,7 @@
 typedef struct {
     uint8_t model;          /* sgi_model_t: the IRIS Indigo R3000 */
     uint16_t ram_mb;        /* its memory */
+    uint8_t gfx;            /* the graphics board: 0 none (a serial terminal), 1 LG1 */
 } settings_t;
 
 extern settings_t settings;
