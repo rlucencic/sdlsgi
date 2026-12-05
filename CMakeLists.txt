@@ -36,9 +36,9 @@ target_include_directories(sdlsgi PRIVATE
 # The R3010 follows FCR31's rounding mode through <fenv.h> (as esp32sgi's
 # components/mips/CMakeLists.txt)
 set_source_files_properties("${ESP32SGI_DIR}/components/mips/mips_fpu.c" PROPERTIES COMPILE_OPTIONS "-frounding-math")
-# The serial chip, the terminal on serial port 1 and the SCSI targets:
-# esp32emu's, shared with esp32sun
-sdlemu_add_cores(sdlsgi z8530 term scsi)
+# The serial chip, the terminal on serial port 1, the SCSI targets and the
+# disks' free space: esp32emu's, shared with esp32sun
+sdlemu_add_cores(sdlsgi z8530 term scsi diskspace)
 target_link_libraries(sdlsgi PRIVATE sdlemu)
 target_compile_options(sdlsgi PRIVATE -Wall -Wextra -Wno-unused-parameter)
 

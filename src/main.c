@@ -33,6 +33,13 @@
 
 static const char *TAG = "main";
 
+static uint64_t mono_us(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+
 /* ---- Memory: the most an Indigo takes (96 MB: three banks of 32), the
  * machine, its caches and the DSP's SRAM, reserved once ---- */
 
@@ -370,6 +377,7 @@ static void run_frame(void)
     uint64_t clocks = (hz + s_frame_rem) / 60;
     s_frame_rem = (hz + s_frame_rem) % 60;
     type_drain();
+    sgi_storage_poll((uint64_t)mono_us());
     ip12_run(s_mach, s_mach->cpu.clk + clocks);
 }
 
@@ -542,9 +550,28 @@ static void every_second(void)
     nvram_save();
 }
 
+/* The drives for the web page: the image, the counters, the free space as
+ * its filesystems count it (sgi_storage_space())
+ */
+static void drives_status(emu_json_t *j)
+{
+    for (int d = 0; d < SGI_STORAGE_DRIVES; d++) {
+        const scsi_target_t *t = sgi_storage_target(d);
+        char detail[96];
+        snprintf(detail, sizeof(detail), "SCSI ID %d: %s %s", sgi_storage_id(d),
+                 t->drive.vendor ? t->drive.vendor : "", t->drive.product ? t->drive.product : "");
+        uint64_t free_bytes, size = sgi_storage_space(d, &free_bytes);
+        bool light = s_running && s_mach->scsi.connected && s_mach->scsi.t == t;
+        const char *name = disks_name(d);
+        emu_json_drive_space(j, sgi_storage_drive_name(d), name, sgi_storage_write_protected(d), light, t->reads,
+                             t->writes, scsi_present(t) ? detail : NULL, free_bytes, size);
+    }
+}
+
 static void status(emu_json_t *j, int section)
 {
-    if (section != EMU_STATUS_ROWS) {
+    if (section == EMU_STATUS_DRIVES) {
+        drives_status(j);
         return;
     }
     const sgi_model_info_t *m = sgi_model_info(settings.model);
@@ -552,9 +579,12 @@ static void status(emu_json_t *j, int section)
     snprintf(text, sizeof(text), "%s (%s): %s, %u MB <span class=\"dim\">(no graphics, network or keyboard yet: "
              "esp32sgi's TODO.md)</span>", m->name, m->board, m->cpu, (unsigned)settings.ram_mb);
     emu_json_row(j, "System", text);
-    for (int d = 0; d < SGI_STORAGE_DRIVES; d++) {
-        sgi_storage_status(d, text, sizeof(text));
-        emu_json_row(j, sgi_storage_drive_name(d), text);
+    uint32_t free_kb, total_kb, user_kb;
+    if (s_running && sgi_storage_irix_memory(s_mach, &free_kb, &total_kb, &user_kb)) {
+        snprintf(text, sizeof(text), "IRIX: %u KB of %u KB free <span class=\"dim\">(its kernel's freemem; "
+                 "%u KB for programs, the rest the kernel's)</span>", (unsigned)free_kb, (unsigned)total_kb,
+                 (unsigned)user_kb);
+        emu_json_row_bar(j, "Free RAM", text, 100 - (int)((uint64_t)free_kb * 100 / total_kb));
     }
     if (s_prom_ok) {
         snprintf(text, sizeof(text), "%s: %s", s_prom_file, s_prom_known ? s_prom_known->banner : "a dump not in the table");
