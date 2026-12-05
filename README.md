@@ -7,7 +7,9 @@
 
 ## Status
 
-The project, its settings and the boot PROM; the MIPS CPU is next ([esp32sgi's TODO.md](../esp32sgi/TODO.md)).
+The IRIS Indigo R3000's boot PROM runs: its diagnostics, its menu and its command monitor on serial
+port 1, shown in the window as a terminal the keyboard types into. No graphics, disks, network or
+keyboard of its own yet ([esp32sgi's TODO.md](../esp32sgi/TODO.md)).
 
 ## Building
 

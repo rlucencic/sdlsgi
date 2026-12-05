@@ -20,7 +20,10 @@ to run); headless: `SDL_VIDEO_DRIVER=offscreen`, a scratch data folder
 The Pi: `../sdlemu/tools/pi.sh sdlsgi build` (it syncs esp32sgi too).
 The boot PROM goes in `~/sdlemu/sgi/roms/` (`ip12prom.bin` or MAME's
 names; either byte order). Settings section `sgi`: Model, Memory (16-96
-MB).
+MB). The NVRAM: `<data>/sgi/ip12-nvram.bin`. The window is a terminal on
+serial port 1 (the PROM's console); the console's `T <text>` types into it
+(`\n` Return), `Y` shows its output. The PROM's menu comes ~31 s after the
+start (its diagnostics, real time). Needs esp32emu's `z8530` and `term`.
 
 ## Working with the user
 

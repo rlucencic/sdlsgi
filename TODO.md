@@ -5,5 +5,10 @@ The machine's roadmap is esp32sgi's ([../esp32sgi/TODO.md](../esp32sgi/TODO.md))
 - Done 2026-12-04: the project on sdlemu, settings (section `sgi`: Model, Memory 16-96 MB), the
   boot PROM from `~/sdlemu/sgi/roms` (by name or size and text, either byte order, named by
   MAME's dumps' CRC-32s), status rows. Checked headless on the Linux PC; built on the Pi 5.
+- Done 2026-12-05: esp32sgi's IP12 runs (its components and CPU, esp32emu's z8530 and term through
+  `sdlemu_add_cores`): the PROM on serial port 1 as a terminal in the window, the keyboard typing
+  into it, the console's `T` and `Y`, the NVRAM in `<data>/sgi/ip12-nvram.bin`, memory in the
+  Indigo's banks (`ip12_memory_banks()`). Checked headless on the Linux PC: the PROM to `hinv`
+  ("32 Mbytes", "IP12 33 MHz, with FPU") over the console. Not tried on the Pi yet.
 - In sdlemu's build matrix and smoke test since 2026-12-05 (`ci_build.sh --run sgi`). Left: a Mac build.
 - Windows: sdlemu builds on Linux and macOS only (WSL 2 meanwhile).
