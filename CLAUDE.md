@@ -26,5 +26,5 @@ MB).
 
 - Expects changes built and checked (here, then the Pi), then a short
   report of what was verified and what wasn't.
-- Local commits in logical increments on `main`; a push, and a GitHub repo
-  to push to, only when asked.
+- Commits in logical increments on `main`, pushed to
+  `github.com/rlucencic/sdlsgi` (public since 2026-12-05) when the user asks.
