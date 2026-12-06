@@ -50,6 +50,7 @@ static uint8_t *s_ram;
 static ip12_t *s_mach;
 static lg1_t *s_gfx;                    /* LG1 and its memory (1 MB of video RAM, the VC1's 32 KB) */
 static uint8_t *s_gfx_mem;
+static uint8_t *s_gfx_frames;           /* the copies of its picture the presenter shows (lg1_frames()) */
 static bool s_show_gfx;                 /* the window shows LG1's screen (else the terminal); keys follow */
 static void *s_cache;
 static uint32_t *s_sram;
@@ -65,7 +66,9 @@ static void reserve_memory(void)
     s_sram = calloc(IP12_SRAM_WORDS, sizeof(uint32_t));
     s_gfx = calloc(1, sizeof(*s_gfx));
     s_gfx_mem = malloc(LG1_MEM_BYTES);
-    EMU_LOGI(TAG, "RAM 96 MB %s", s_ram && s_mach && s_cache && s_sram && s_gfx && s_gfx_mem ? "ok" : "MISSING");
+    s_gfx_frames = malloc(LG1_FRAME_BYTES);
+    EMU_LOGI(TAG, "RAM 96 MB %s", s_ram && s_mach && s_cache && s_sram && s_gfx && s_gfx_mem && s_gfx_frames ? "ok" :
+             "MISSING");
 }
 
 /* The SCSI drives (sgi_storage.h): images read and written in place, no
@@ -518,6 +521,9 @@ static bool start(void)
     nvram_console(settings.gfx != 0);
     if (settings.gfx) {
         lg1_init(s_gfx, s_gfx_mem, machine_log, NULL);
+        if (s_gfx_frames) {
+            lg1_frames(s_gfx, s_gfx_frames);            /* (the presenter's thread shows each retrace's copy) */
+        }
         cfg.gfx = s_gfx;
     }
     term_init(&s_term, 1024, 768, 0xC618, 0x0000);
