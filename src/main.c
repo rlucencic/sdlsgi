@@ -624,6 +624,38 @@ static void reset(void)
     }
 }
 
+/* ---- Sound: the keyboard's beeper (sgikbd_sound(): its beeps and
+ * clicks), 8000 samples a second, a frame's share at a time. The Indigo's
+ * own audio (the DSP56001) isn't emulated yet ---- */
+
+#define SGI_AUDIO_HZ    8000
+
+static int16_t s_frame_audio[256];
+static int s_frame_audio_n, s_frame_audio_pos;
+static unsigned s_audio_rem;
+static sgikbd_voice_t s_kbd_voice;
+
+static void audio_frame(uint64_t t0_us)
+{
+    s_audio_rem += SGI_AUDIO_HZ;
+    int n = (int)(s_audio_rem / 60);
+    s_audio_rem %= 60;
+    memset(s_frame_audio, 0, sizeof(s_frame_audio));
+    sgikbd_sound(&s_mach->kbd, &s_kbd_voice, s_frame_audio, n, SGI_AUDIO_HZ, t0_us);
+    s_frame_audio_n = n;
+    s_frame_audio_pos = 0;
+}
+
+static int sgi_audio_render(int16_t *dst, int frames)
+{
+    int n = s_frame_audio_n - s_frame_audio_pos;
+    n = n < frames ? n : frames;
+    for (int i = 0; i < n; i++) {
+        dst[2 * i] = dst[2 * i + 1] = s_frame_audio[s_frame_audio_pos++];
+    }
+    return n;
+}
+
 /* A frame of the 60 Hz screen: the CPU's clocks in it */
 static void run_frame(void)
 {
@@ -637,7 +669,9 @@ static void run_frame(void)
     input_drain();
     sgi_storage_poll((uint64_t)mono_us());
     net_poll();
+    uint64_t t0_us = s_mach->cpu.clk / s_mach->clk_us;
     ip12_run(s_mach, s_mach->cpu.clk + clocks);
+    audio_frame(t0_us);
 }
 
 /* 1024 x 768 at 60 Hz: LG1's screen, or the terminal on serial port 1 in
@@ -969,6 +1003,8 @@ static const emu_machine_t machine = {
     .console_command = console_command,
     .typing = typing,
     .every_second = every_second,
+    .audio_hz = SGI_AUDIO_HZ,
+    .audio_render = sgi_audio_render,
 };
 
 int main(int argc, char **argv)

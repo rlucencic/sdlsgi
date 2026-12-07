@@ -39,7 +39,10 @@ telnet, or the ports `SDLSGI_FORWARDS=<port>:<IRIX's port>[,...]` lists.
 IRIX keeps its Ethernet down with its factory 192.0.2.1: set IRIS to
 another address in its /etc/hosts (192.0.2.15) and restart its network
 (esp32sgi's docs/irix-install.md). The web page's Network row: IRIX's
-address as seen, the connections, the frames. The SCSI drives (esp32sgi's `sgi_storage.c`): images in
+address as seen, the connections, the frames. Sound (2026-12-07): only
+the keyboard's beeper so far (esp32sgi's `sgikbd_sound()`: its beeps and
+clicks), 8000 samples a second, a frame's share at a time; IRIX's audio
+waits for the DSP56001. The SCSI drives (esp32sgi's `sgi_storage.c`): images in
 `~/sdlemu/sgi` for Disk 1 (SCSI ID 1), Disk 2 (2), the CD-ROM (4, 512-byte
 blocks) and the floppy (3); `F 0 +` makes a blank 1.05 GB disk in Disk 1,
 `F 2 <path>` inserts IRIX's CD; IRIX's install: esp32sgi's
