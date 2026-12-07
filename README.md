@@ -7,9 +7,11 @@
 
 ## Status
 
-The IRIS Indigo R3000's boot PROM runs: its diagnostics, its menu and its command monitor on serial
-port 1, shown in the window as a terminal the keyboard types into. No graphics, disks, network or
-keyboard of its own yet ([esp32sgi's TODO.md](../esp32sgi/TODO.md)).
+The IRIS Indigo R3000 runs IRIX 5.3 from its SCSI disk: the boot PROM, LG1 graphics with the
+Indigo Magic desktop, the keyboard and mouse, the CD-ROM and floppy, and the Ethernet behind a NAT
+of the computer's own (no privileges needed: IRIX reaches this computer at 192.0.2.2 and the
+internet beyond, and `telnet localhost 2323` reaches IRIX). No sound yet
+([esp32sgi's TODO.md](../esp32sgi/TODO.md)).
 
 ## Building
 

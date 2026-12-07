@@ -30,7 +30,16 @@ shown (`\n` Return), `Y` shows port 1's output, `V` shows the other view,
 mouse. IRIX with its graphics software: esp32sgi's docs/irix-install.md
 (the image irix53-indigo-st11200n-lg1.img boots to xdm and the desktop). The PROM's menu comes ~31 s after the
 start (its diagnostics, real time). Needs esp32emu's `z8530`, `term`,
-`scsi` and `diskspace`. The SCSI drives (esp32sgi's `sgi_storage.c`): images in
+`scsi`, `diskspace` and `usernet`. The Network row (`net`: 0 off, 1 on,
+the default; 2026-12-07): the Ethernet on esp32emu's usernet, a NAT in
+user mode (192.0.2.0/24: the gateway 192.0.2.2 is this computer's
+127.0.0.1 and the way out, DNS at 192.0.2.3, the default route announced
+by RIP for IRIX's routed); this computer's 127.0.0.1:2323 goes to IRIX's
+telnet, or the ports `SDLSGI_FORWARDS=<port>:<IRIX's port>[,...]` lists.
+IRIX keeps its Ethernet down with its factory 192.0.2.1: set IRIS to
+another address in its /etc/hosts (192.0.2.15) and restart its network
+(esp32sgi's docs/irix-install.md). The web page's Network row: IRIX's
+address as seen, the connections, the frames. The SCSI drives (esp32sgi's `sgi_storage.c`): images in
 `~/sdlemu/sgi` for Disk 1 (SCSI ID 1), Disk 2 (2), the CD-ROM (4, 512-byte
 blocks) and the floppy (3); `F 0 +` makes a blank 1.05 GB disk in Disk 1,
 `F 2 <path>` inserts IRIX's CD; IRIX's install: esp32sgi's

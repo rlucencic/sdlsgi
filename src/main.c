@@ -33,6 +33,7 @@
 #include "sgi.h"
 #include "sgi_storage.h"
 #include "term.h"
+#include "usernet.h"
 
 static const char *TAG = "main";
 
@@ -487,6 +488,75 @@ static void machine_log(void *ctx, const char *text)
     EMU_LOGI("ip12", "%s", text);
 }
 
+/* ---- The Ethernet on esp32emu's usernet (the Network row): 192.0.2.0/24,
+ * IRIX's own 192.0.2.1 on it, the gateway 192.0.2.2 this computer (its
+ * 127.0.0.1) and the way out, DNS at 192.0.2.3; this computer's ports
+ * forwarded to IRIX's (127.0.0.1 only), by default 2323 to telnet, or as
+ * SDLSGI_FORWARDS lists them: <port>:<IRIX's port>[,...] ---- */
+
+static usernet_t *s_net;
+static uint8_t s_net_buf[IP12_ENET_MAX];
+static usernet_config_t s_net_cfg;
+
+static void net_send(void *ctx, const uint8_t *frame, int len)
+{
+    (void)ctx;
+    if (s_net) {
+        usernet_from_guest(s_net, frame, len);
+    }
+}
+
+static void net_log(void *ctx, const char *text)
+{
+    (void)ctx;
+    EMU_LOGW(TAG, "%s", text);
+}
+
+static void net_stop(void)
+{
+    usernet_free(s_net);
+    s_net = NULL;
+}
+
+/* A new network for a new machine (its connections are the old one's) */
+static void net_start(void)
+{
+    net_stop();
+    usernet_config_t nc = { .loopback_only = true, .log = net_log };
+    const char *spec = getenv("SDLSGI_FORWARDS");
+    for (const char *p = spec ? spec : "2323:23"; p && *p && nc.nfwd < USERNET_FORWARDS;) {
+        unsigned h, g;
+        if (sscanf(p, "%u:%u", &h, &g) == 2 && h && h < 65536 && g && g < 65536) {
+            nc.fwd[nc.nfwd].host_port = (uint16_t)h;
+            nc.fwd[nc.nfwd++].guest_port = (uint16_t)g;
+        } else {
+            EMU_LOGW(TAG, "SDLSGI_FORWARDS: %s: not <port>:<IRIX's port>[,...]", p);
+            break;
+        }
+        p = strchr(p, ',');
+        p = p ? p + 1 : NULL;
+    }
+    s_net_cfg = nc;
+    s_net = usernet_new(&nc);
+    if (!s_net) {
+        EMU_LOGW(TAG, "no network: usernet couldn't start");
+    }
+}
+
+/* Each frame: the sockets, then the frames the Indigo has buffers for */
+static void net_poll(void)
+{
+    if (!s_net) {
+        return;
+    }
+    usernet_poll(s_net, (uint32_t)(mono_us() / 1000));
+    const uint8_t *f;
+    int n;
+    while ((n = usernet_peek(s_net, &f)) > 0 && ip12_net_receive(s_mach, f, n) != IP12_NET_BUSY) {
+        usernet_pop(s_net);
+    }
+}
+
 static bool start(void)
 {
     const sgi_model_info_t *m = sgi_model_info(settings.model);
@@ -527,6 +597,15 @@ static bool start(void)
         cfg.gfx = s_gfx;
     }
     term_init(&s_term, 1024, 768, 0xC618, 0x0000);
+    if (settings.net) {
+        net_start();
+        if (s_net) {
+            cfg.net_send = net_send;
+            cfg.net_buf = s_net_buf;
+        }
+    } else {
+        net_stop();
+    }
     ip12_init(s_mach, &cfg);
     s_frame_rem = 0;
     s_running = true;
@@ -557,6 +636,7 @@ static void run_frame(void)
     type_drain();
     input_drain();
     sgi_storage_poll((uint64_t)mono_us());
+    net_poll();
     ip12_run(s_mach, s_mach->cpu.clk + clocks);
 }
 
@@ -663,11 +743,25 @@ static void disks_sizes(void)
 
 /* ---- Setup screen choices: Model (the Indigo R3000), Memory ---- */
 
-enum { CHOICE_MODEL, CHOICE_MEMORY, CHOICE_GRAPHICS, CHOICES };
+enum { CHOICE_MODEL, CHOICE_MEMORY, CHOICE_GRAPHICS, CHOICE_NETWORK, CHOICES };
 
 static const char *const model_names[] = { "Indigo R3000", "" };
 static const char *const default_names[] = { "-", "" };
 static const char *const graphics_names[] = { "None\nserial terminal", "LG1\n1024 x 768, 8 bits", "" };
+static const char *const network_names[] = { "Off", "On\nNAT, telnet 2323", "" };
+
+static int network_get(void)
+{
+    return settings.net;
+}
+
+static void network_set(int i)
+{
+    if (i >= 0 && i <= 1 && i != settings.net) {
+        settings.net = (uint8_t)i;
+        settings_save();
+    }
+}
 
 static int graphics_get(void)
 {
@@ -737,6 +831,7 @@ static const emu_choice_t choices[CHOICES] = {
     { "Model", model_names, model_get, model_set, false },
     { "Memory", default_names, memory_get, memory_set, false },
     { "Graphics", graphics_names, graphics_get, graphics_set, false },
+    { "Network", network_names, network_get, network_set, false },
 };
 
 /* ---- Status ---- */
@@ -780,10 +875,32 @@ static void status(emu_json_t *j, int section)
     }
     const sgi_model_info_t *m = sgi_model_info(settings.model);
     char text[512];
-    snprintf(text, sizeof(text), "%s (%s): %s, %u MB, %s <span class=\"dim\">(no network or sound yet: "
+    snprintf(text, sizeof(text), "%s (%s): %s, %u MB, %s <span class=\"dim\">(no sound yet: "
              "esp32sgi's TODO.md)</span>", m->name, m->board, m->cpu, (unsigned)settings.ram_mb,
              settings.gfx ? "LG1 graphics" : "no graphics");
     emu_json_row(j, "System", text);
+    if (s_running && s_net) {
+        usernet_stats_t ns;
+        usernet_stats(s_net, &ns);
+        int k = snprintf(text, sizeof(text), "NAT 192.0.2.0/24, gateway 192.0.2.2 (this computer); IRIX ");
+        if (ns.guest_seen) {
+            k += snprintf(text + k, sizeof(text) - (size_t)k, "%u.%u.%u.%u", (unsigned)(ns.guest_ip >> 24),
+                          (unsigned)((ns.guest_ip >> 16) & 255), (unsigned)((ns.guest_ip >> 8) & 255),
+                          (unsigned)(ns.guest_ip & 255));
+        } else {
+            k += snprintf(text + k, sizeof(text) - (size_t)k, "not seen yet");
+        }
+        k += snprintf(text + k, sizeof(text) - (size_t)k, "; %u TCP connections (%u so far), %u UDP flows; "
+                      "frames %u in, %u out", (unsigned)ns.tcp_open, (unsigned)ns.tcp_total, (unsigned)ns.udp_open,
+                      (unsigned)ns.frames_in, (unsigned)ns.frames_out);
+        for (int i = 0; i < s_net_cfg.nfwd && k < (int)sizeof(text) - 40; i++) {
+            k += snprintf(text + k, sizeof(text) - (size_t)k, "%s127.0.0.1:%u &rarr; %u", i ? ", " : "; ",
+                          (unsigned)s_net_cfg.fwd[i].host_port, (unsigned)s_net_cfg.fwd[i].guest_port);
+        }
+        emu_json_row(j, "Network", text);
+    } else if (s_running) {
+        emu_json_row(j, "Network", settings.net ? "On, but usernet couldn't start (the log says why)" : "Off: nothing on the Ethernet");
+    }
     if (s_running && settings.gfx) {
         snprintf(text, sizeof(text), "LG1: video %s, %u REX commands, %u pixels drawn; showing %s", 
                  lg1_video_on(s_gfx) ? "on" : "off", (unsigned)s_gfx->draws, (unsigned)s_gfx->pixels,

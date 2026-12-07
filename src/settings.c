@@ -34,6 +34,7 @@ void settings_defaults(int model)
     settings.model = (uint8_t)(model < SGI_MODELS ? model : SGI_INDIGO_R3000);
     settings.ram_mb = 32;
     settings.gfx = 1;
+    settings.net = 1;
 }
 
 /* Settings that don't make a machine go back to its defaults */
@@ -55,6 +56,9 @@ static void validate(void)
     if (settings.gfx > 1) {
         settings.gfx = 1;
     }
+    if (settings.net > 1) {
+        settings.net = 1;
+    }
 }
 
 void settings_load(void)
@@ -67,6 +71,7 @@ void settings_load(void)
     nvs_get_u8(h, "model", &settings.model);
     nvs_get_u16(h, "ram_mb", &settings.ram_mb);
     nvs_get_u8(h, "gfx", &settings.gfx);
+    nvs_get_u8(h, "net", &settings.net);
     nvs_close(h);
     settings_t before = settings;
     validate();
@@ -86,6 +91,7 @@ void settings_save(void)
     nvs_set_u8(h, "model", settings.model);
     nvs_set_u16(h, "ram_mb", settings.ram_mb);
     nvs_set_u8(h, "gfx", settings.gfx);
+    nvs_set_u8(h, "net", settings.net);
     nvs_commit(h);
     nvs_close(h);
 }
