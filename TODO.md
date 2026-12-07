@@ -9,6 +9,11 @@ The machine's roadmap is esp32sgi's ([../esp32sgi/TODO.md](../esp32sgi/TODO.md))
   `sdlemu_add_cores`): the PROM on serial port 1 as a terminal in the window, the keyboard typing
   into it, the console's `T` and `Y`, the NVRAM in `<data>/sgi/ip12-nvram.bin`, memory in the
   Indigo's banks (`ip12_memory_banks()`). Checked headless on the Linux PC: the PROM to `hinv`
-  ("32 Mbytes", "IP12 33 MHz, with FPU") over the console. Not tried on the Pi yet.
+  ("32 Mbytes", "IP12 33 MHz, with FPU") over the console.
+- Done 2026-12-07: the Network row (esp32emu's usernet). On the Pi 5 (aarch64, built with
+  `pi.sh`, run headless, the console through an SSH tunnel): IRIX 5.3 from the serial-console
+  image at 100% of real time, ec0 up as 192.0.2.15, ping 192.0.2.2 in 6-24 ms, the default route
+  from RIP, `telnet example.com 80` HTTP 200, a telnet from the PC into IRIX through the forward
+  (root's shell in 0.6 s). The LG1 desktop not tried on the Pi yet.
 - In sdlemu's build matrix and smoke test since 2026-12-05 (`ci_build.sh --run sgi`). Left: a Mac build.
 - Windows: sdlemu builds on Linux and macOS only (WSL 2 meanwhile).
