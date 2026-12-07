@@ -909,8 +909,8 @@ static void status(emu_json_t *j, int section)
     }
     const sgi_model_info_t *m = sgi_model_info(settings.model);
     char text[512];
-    snprintf(text, sizeof(text), "%s (%s): %s, %u MB, %s <span class=\"dim\">(no sound yet: "
-             "esp32sgi's TODO.md)</span>", m->name, m->board, m->cpu, (unsigned)settings.ram_mb,
+    snprintf(text, sizeof(text), "%s (%s): %s, %u MB, %s <span class=\"dim\">(sound: the keyboard's "
+             "beeper only; IRIX's audio needs the DSP56001)</span>", m->name, m->board, m->cpu, (unsigned)settings.ram_mb,
              settings.gfx ? "LG1 graphics" : "no graphics");
     emu_json_row(j, "System", text);
     if (s_running && s_net) {

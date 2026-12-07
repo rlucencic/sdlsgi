@@ -14,6 +14,10 @@ The machine's roadmap is esp32sgi's ([../esp32sgi/TODO.md](../esp32sgi/TODO.md))
   `pi.sh`, run headless, the console through an SSH tunnel): IRIX 5.3 from the serial-console
   image at 100% of real time, ec0 up as 192.0.2.15, ping 192.0.2.2 in 6-24 ms, the default route
   from RIP, `telnet example.com 80` HTTP 200, a telnet from the PC into IRIX through the forward
-  (root's shell in 0.6 s). The LG1 desktop not tried on the Pi yet.
+  (root's shell in 0.6 s). The LG1 desktop on the Pi 5 (2026-12-07, the image
+  irix53-indigo-st11200n-lg1.img, headless, the console's `T` and `M`): xdm, the `demos` login, the
+  desktop and buttonfly's flight at 100% of real time (the emulation's core up to ~70% busy);
+  electropaint full screen first held 78-80% with the core full, LG1's per-pixel path half its
+  time: since esp32sgi's fast spans (lg1.c `fast_span()`) 100% at 60 fps, ~72% of a core.
 - In sdlemu's build matrix and smoke test since 2026-12-05 (`ci_build.sh --run sgi`). Left: a Mac build.
 - Windows: sdlemu builds on Linux and macOS only (WSL 2 meanwhile).
