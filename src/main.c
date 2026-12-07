@@ -55,6 +55,8 @@ static uint8_t *s_gfx_frames;           /* the copies of its picture the present
 static bool s_show_gfx;                 /* the window shows LG1's screen (else the terminal); keys follow */
 static void *s_cache;
 static uint32_t *s_sram;
+static dsp56k_t *s_dsp;                 /* the DSP56001 and its sound on the way out */
+static int16_t *s_dsp_audio;
 static bool s_running;
 static uint32_t s_frame_rem;
 
@@ -65,6 +67,8 @@ static void reserve_memory(void)
     s_mach = calloc(1, sizeof(*s_mach));
     s_cache = calloc(1, ip12_cache_bytes());
     s_sram = calloc(IP12_SRAM_WORDS, sizeof(uint32_t));
+    s_dsp = calloc(1, sizeof(*s_dsp));
+    s_dsp_audio = calloc(IP12_AUDIO_FRAMES * 2, sizeof(int16_t));
     s_gfx = calloc(1, sizeof(*s_gfx));
     s_gfx_mem = malloc(LG1_MEM_BYTES);
     s_gfx_frames = malloc(LG1_FRAME_BYTES);
@@ -561,7 +565,7 @@ static bool start(void)
 {
     const sgi_model_info_t *m = sgi_model_info(settings.model);
     static char msg[640];
-    if (!s_ram || !s_mach || !s_cache || !s_sram || !s_gfx || !s_gfx_mem) {
+    if (!s_ram || !s_mach || !s_cache || !s_sram || !s_dsp || !s_dsp_audio || !s_gfx || !s_gfx_mem) {
         emu_set_message("Not enough memory for the workstation.");
         return false;
     }
@@ -573,7 +577,8 @@ static bool start(void)
         return false;
     }
     ip12_config_t cfg = { .prom = s_prom, .cache_mem = s_cache, .sram = s_sram, .nvram = s_nvram,
-                          .log = machine_log, .serial_tx = serial_tx, .time_now = host_time };
+                          .log = machine_log, .serial_tx = serial_tx, .time_now = host_time,
+                          .dsp = s_dsp, .audio_buf = s_dsp_audio };
     sgi_storage_bus(cfg.scsi);
     if (!ip12_memory_banks(settings.ram_mb, cfg.bank_mb)) {
         emu_set_message("No Indigo has that much memory.");
@@ -624,13 +629,14 @@ static void reset(void)
     }
 }
 
-/* ---- Sound: the keyboard's beeper (sgikbd_sound(): its beeps and
- * clicks), 8000 samples a second, a frame's share at a time. The Indigo's
- * own audio (the DSP56001) isn't emulated yet ---- */
+/* ---- Sound: the DSP56001's (ip12_audio_render(): IRIX's audio, the PROM's
+ * chime) with the keyboard's beeper (sgikbd_sound(): its beeps and clicks)
+ * added, 48000 stereo frames a second, a frame's share at a time ---- */
 
-#define SGI_AUDIO_HZ    8000
+#define SGI_AUDIO_HZ    48000
 
-static int16_t s_frame_audio[256];
+static int16_t s_frame_audio[2 * 1024];
+static int16_t s_beeper[1024];
 static int s_frame_audio_n, s_frame_audio_pos;
 static unsigned s_audio_rem;
 static sgikbd_voice_t s_kbd_voice;
@@ -640,8 +646,13 @@ static void audio_frame(uint64_t t0_us)
     s_audio_rem += SGI_AUDIO_HZ;
     int n = (int)(s_audio_rem / 60);
     s_audio_rem %= 60;
-    memset(s_frame_audio, 0, sizeof(s_frame_audio));
-    sgikbd_sound(&s_mach->kbd, &s_kbd_voice, s_frame_audio, n, SGI_AUDIO_HZ, t0_us);
+    ip12_audio_render(s_mach, s_frame_audio, n);
+    memset(s_beeper, 0, sizeof(s_beeper));
+    sgikbd_sound(&s_mach->kbd, &s_kbd_voice, s_beeper, n, SGI_AUDIO_HZ, t0_us);
+    for (int i = 0; i < 2 * n; i++) {
+        int v = s_frame_audio[i] + s_beeper[i >> 1];
+        s_frame_audio[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+    }
     s_frame_audio_n = n;
     s_frame_audio_pos = 0;
 }
@@ -650,9 +661,8 @@ static int sgi_audio_render(int16_t *dst, int frames)
 {
     int n = s_frame_audio_n - s_frame_audio_pos;
     n = n < frames ? n : frames;
-    for (int i = 0; i < n; i++) {
-        dst[2 * i] = dst[2 * i + 1] = s_frame_audio[s_frame_audio_pos++];
-    }
+    memcpy(dst, s_frame_audio + 2 * s_frame_audio_pos, (size_t)n * 4);
+    s_frame_audio_pos += n;
     return n;
 }
 
@@ -909,9 +919,10 @@ static void status(emu_json_t *j, int section)
     }
     const sgi_model_info_t *m = sgi_model_info(settings.model);
     char text[512];
-    snprintf(text, sizeof(text), "%s (%s): %s, %u MB, %s <span class=\"dim\">(sound: the keyboard's "
-             "beeper only; IRIX's audio needs the DSP56001)</span>", m->name, m->board, m->cpu, (unsigned)settings.ram_mb,
-             settings.gfx ? "LG1 graphics" : "no graphics");
+    snprintf(text, sizeof(text), "%s (%s): %s, %u MB, %s, audio: the DSP56001 %s at %u Hz", m->name, m->board,
+             m->cpu, (unsigned)settings.ram_mb, settings.gfx ? "LG1 graphics" : "no graphics",
+             !s_running ? "stopped" : s_dsp->in_reset ? "held in reset" : "running",
+             s_running ? ip12_audio_rate(s_mach) : 0);
     emu_json_row(j, "System", text);
     if (s_running && s_net) {
         usernet_stats_t ns;

@@ -19,5 +19,10 @@ The machine's roadmap is esp32sgi's ([../esp32sgi/TODO.md](../esp32sgi/TODO.md))
   desktop and buttonfly's flight at 100% of real time (the emulation's core up to ~70% busy);
   electropaint full screen first held 78-80% with the core full, LG1's per-pixel path half its
   time: since esp32sgi's fast spans (lg1.c `fast_span()`) 100% at 60 fps, ~72% of a core.
+- Done 2026-12-07: sound from the DSP56001 (esp32sgi's ip12.c, `ip12_audio_render()`: 48000
+  stereo frames a second, the keyboard's beeper added). Checked headless on the Linux PC: the
+  PROM's chime with SDL's queue never dry (the dummy audio driver), 100% of real time, 5% of a
+  core; what the speaker hears not checked by ear (sgi_host's SGI_WAV recordings were: the chime's
+  notes, sfplay's samples bit for bit, esp32sgi's docs/hardware.md). Left: the Pi 5.
 - In sdlemu's build matrix and smoke test since 2026-12-05 (`ci_build.sh --run sgi`). Left: a Mac build.
 - Windows: sdlemu builds on Linux and macOS only (WSL 2 meanwhile).

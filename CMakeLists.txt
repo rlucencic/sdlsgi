@@ -39,7 +39,7 @@ set_source_files_properties("${ESP32SGI_DIR}/components/mips/mips_fpu.c" PROPERT
 # The serial chip, the terminal on serial port 1, the SCSI targets, the
 # disks' free space (esp32emu's, shared with esp32sun) and the network
 # behind the Ethernet (esp32emu's usernet)
-sdlemu_add_cores(sdlsgi z8530 term scsi diskspace usernet)
+sdlemu_add_cores(sdlsgi z8530 term scsi diskspace usernet dsp56k)
 target_link_libraries(sdlsgi PRIVATE sdlemu)
 target_compile_options(sdlsgi PRIVATE -Wall -Wextra -Wno-unused-parameter)
 
