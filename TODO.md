@@ -23,6 +23,11 @@ The machine's roadmap is esp32sgi's ([../esp32sgi/TODO.md](../esp32sgi/TODO.md))
   stereo frames a second, the keyboard's beeper added). Checked headless on the Linux PC: the
   PROM's chime with SDL's queue never dry (the dummy audio driver), 100% of real time, 5% of a
   core; what the speaker hears not checked by ear (sgi_host's SGI_WAV recordings were: the chime's
-  notes, sfplay's samples bit for bit, esp32sgi's docs/hardware.md). Left: the Pi 5.
+  notes, sfplay's samples bit for bit, esp32sgi's docs/hardware.md). On the Pi 5 (headless, SDL's
+  dummy audio driver, the LG1 image's copy): IRIX made /dev/hdsp at the first boot and started the
+  DSP at the second; the idle desktop 100% of real time at 14% of a core (2% with the DSP held in
+  reset: the DSP's ~12%), electropaint full screen 100% at 60 pictures a second, 79-81% of a core
+  (72% before the DSP). SDL's queue ran dry now and then at the idle desktop (~once in 25 s; never in
+  70 s of electropaint): not looked into (the dummy driver's timing, or the emulation's frames).
 - In sdlemu's build matrix and smoke test since 2026-12-05 (`ci_build.sh --run sgi`). Left: a Mac build.
 - Windows: sdlemu builds on Linux and macOS only (WSL 2 meanwhile).
