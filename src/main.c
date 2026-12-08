@@ -57,6 +57,7 @@ static void *s_cache;
 static uint32_t *s_sram;
 static dsp56k_t *s_dsp;                 /* the DSP56001 and its sound on the way out */
 static int16_t *s_dsp_audio;
+static uint32_t *s_dsp_ops;                     /* its decoded instructions */
 static bool s_running;
 static uint32_t s_frame_rem;
 
@@ -69,6 +70,7 @@ static void reserve_memory(void)
     s_sram = calloc(IP12_SRAM_WORDS, sizeof(uint32_t));
     s_dsp = calloc(1, sizeof(*s_dsp));
     s_dsp_audio = calloc(IP12_AUDIO_FRAMES * 2, sizeof(int16_t));
+    s_dsp_ops = malloc(DSP56K_OPS_FULL * sizeof(uint32_t));
     s_gfx = calloc(1, sizeof(*s_gfx));
     s_gfx_mem = malloc(LG1_MEM_BYTES);
     s_gfx_frames = malloc(LG1_FRAME_BYTES);
@@ -578,7 +580,7 @@ static bool start(void)
     }
     ip12_config_t cfg = { .prom = s_prom, .cache_mem = s_cache, .sram = s_sram, .nvram = s_nvram,
                           .log = machine_log, .serial_tx = serial_tx, .time_now = host_time,
-                          .dsp = s_dsp, .audio_buf = s_dsp_audio };
+                          .dsp = s_dsp, .audio_buf = s_dsp_audio, .dsp_ops = s_dsp_ops };
     sgi_storage_bus(cfg.scsi);
     if (!ip12_memory_banks(settings.ram_mb, cfg.bank_mb)) {
         emu_set_message("No Indigo has that much memory.");
