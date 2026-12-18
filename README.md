@@ -1,7 +1,7 @@
 <h1 align="center">sdlsgi</h1>
 
 <p align="center">
-  <b>Silicon Graphics' IRIS Indigo in an SDL 3 window on Linux or macOS</b> (under way).<br>
+  <b>Silicon Graphics' IRIS Indigo in an SDL 3 window on Linux, macOS or Windows</b> (under way).<br>
   The machine is <a href="../esp32sgi">esp32sgi</a>'s (the M5Stack Tab5's project, built here too).
 </p>
 
@@ -16,7 +16,8 @@ IRIX's own audio (its DSP56001) not yet ([esp32sgi's TODO.md](../esp32sgi/TODO.m
 ## Building
 
 The [sdlemu](https://github.com/rlucencic/sdlemu), [esp32emu](https://github.com/rlucencic/esp32emu)
-and esp32sgi repositories cloned beside this one, SDL 3, libpng, CMake and Ninja:
+and esp32sgi repositories cloned beside this one, SDL 3.4 or newer, CMake and Ninja (on Windows
+sdlemu's `tools\win_build.ps1 -Machines sgi`, with Visual Studio's C compiler):
 
 ```sh
 cmake -S . -B build -G Ninja && cmake --build build

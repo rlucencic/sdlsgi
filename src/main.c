@@ -19,7 +19,7 @@
  * keys go to what's shown.
  */
 #include <dirent.h>
-#include <pthread.h>
+#include "emu/thread.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -236,11 +236,11 @@ static char s_tty_line[256];
 static int s_tty_len;
 static char s_tty_ring[8192];
 static unsigned s_tty_pos;
-static pthread_mutex_t s_type_mutex = PTHREAD_MUTEX_INITIALIZER;
+static emu_mutex_t s_type_mutex = EMU_MUTEX_INIT;
 static char s_type_buf[4096];
 static unsigned s_type_head, s_type_tail;
 /* The Indigo's keyboard's strokes waiting (with LG1 shown, below) */
-static pthread_mutex_t s_in_mutex = PTHREAD_MUTEX_INITIALIZER;
+static emu_mutex_t s_in_mutex = EMU_MUTEX_INIT;
 static int16_t s_keys[512];             /* key codes, 0x100 set: released */
 static unsigned s_keys_head, s_keys_tail;
 
@@ -266,11 +266,11 @@ static void serial_tx(void *ctx, int line, uint8_t byte)
 
 static void type_bytes(const uint8_t *bytes, int n)
 {
-    pthread_mutex_lock(&s_type_mutex);
+    emu_mutex_lock(&s_type_mutex);
     for (int i = 0; i < n && s_type_head - s_type_tail < sizeof(s_type_buf); i++) {
         s_type_buf[s_type_head++ % sizeof(s_type_buf)] = (char)bytes[i];
     }
-    pthread_mutex_unlock(&s_type_mutex);
+    emu_mutex_unlock(&s_type_mutex);
 }
 
 static void type_text(const char *text)
@@ -283,22 +283,22 @@ static void type_text(const char *text)
 
 static void type_drain(void)
 {
-    pthread_mutex_lock(&s_type_mutex);
+    emu_mutex_lock(&s_type_mutex);
     while (s_type_tail != s_type_head &&
            ip12_serial_input(s_mach, IP12_PORT1, (uint8_t)s_type_buf[s_type_tail % sizeof(s_type_buf)])) {
         s_type_tail++;
     }
-    pthread_mutex_unlock(&s_type_mutex);
+    emu_mutex_unlock(&s_type_mutex);
 }
 
 static bool typing(void)
 {
-    pthread_mutex_lock(&s_type_mutex);
+    emu_mutex_lock(&s_type_mutex);
     bool busy = s_type_head != s_type_tail;
-    pthread_mutex_unlock(&s_type_mutex);
-    pthread_mutex_lock(&s_in_mutex);
+    emu_mutex_unlock(&s_type_mutex);
+    emu_mutex_lock(&s_in_mutex);
     busy = busy || s_keys_head != s_keys_tail;
-    pthread_mutex_unlock(&s_in_mutex);
+    emu_mutex_unlock(&s_in_mutex);
     if (!busy && s_running) {
         const z8530_channel_t *c = &s_mach->scc[1].z.ch[Z8530_B];
         busy = c->rx_head != c->rx_tail || c->rx_n > 0;
@@ -317,11 +317,11 @@ static bool s_mouse_moved;
 
 static void key_push(int code, bool down)
 {
-    pthread_mutex_lock(&s_in_mutex);
+    emu_mutex_lock(&s_in_mutex);
     if (s_keys_head - s_keys_tail < sizeof(s_keys) / sizeof(s_keys[0])) {
         s_keys[s_keys_head++ % (sizeof(s_keys) / sizeof(s_keys[0]))] = (int16_t)(code | (down ? 0 : 0x100));
     }
-    pthread_mutex_unlock(&s_in_mutex);
+    emu_mutex_unlock(&s_in_mutex);
 }
 
 /* Typed text as the keys a US keyboard types it with */
@@ -346,7 +346,7 @@ static void key_text(const char *text)
 
 static void input_drain(void)
 {
-    pthread_mutex_lock(&s_in_mutex);
+    emu_mutex_lock(&s_in_mutex);
     if (s_keys_tail != s_keys_head) {                   /* one key stroke a frame */
         int k = s_keys[s_keys_tail++ % (sizeof(s_keys) / sizeof(s_keys[0]))];
         ip12_key(s_mach, k & 0xFF, !(k & 0x100));
@@ -356,7 +356,7 @@ static void input_drain(void)
         s_mouse_dx = s_mouse_dy = 0;
         s_mouse_moved = false;
     }
-    pthread_mutex_unlock(&s_in_mutex);
+    emu_mutex_unlock(&s_in_mutex);
 }
 
 /* The keys held on the Indigo's keyboard let go (the view changed) */
@@ -401,12 +401,12 @@ static void hid_key(uint8_t usage, bool pressed)
 /* The mouse: the Indigo's (on SCC 0's channel B), a host pixel a count */
 static void hid_mouse(int dx, int dy, uint8_t buttons)
 {
-    pthread_mutex_lock(&s_in_mutex);
+    emu_mutex_lock(&s_in_mutex);
     s_mouse_dx += dx;
     s_mouse_dy += dy;
     s_mouse_buttons = buttons;
     s_mouse_moved = true;
-    pthread_mutex_unlock(&s_in_mutex);
+    emu_mutex_unlock(&s_in_mutex);
 }
 
 /* The view: LG1's screen or the terminal (no LG1: the terminal) */
