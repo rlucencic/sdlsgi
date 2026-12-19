@@ -29,5 +29,8 @@ The machine's roadmap is esp32sgi's ([../esp32sgi/TODO.md](../esp32sgi/TODO.md))
   reset: the DSP's ~12%), electropaint full screen 100% at 60 pictures a second, 79-81% of a core
   (72% before the DSP). SDL's queue ran dry now and then at the idle desktop (~once in 25 s; never in
   70 s of electropaint): not looked into (the dummy driver's timing, or the emulation's frames).
-- In sdlemu's build matrix and smoke test since 2026-12-05 (`ci_build.sh --run sgi`). Left: a Mac build.
-- Windows: sdlemu builds on Linux and macOS only (WSL 2 meanwhile).
+- In sdlemu's build matrix and smoke test since 2026-12-05 (`ci_build.sh --run sgi`);
+  built by sdlemu's macOS job since then, and its smoke test passed on the
+  Mac (2026-12-19: the PROM's picture the Pi's).
+- Windows: built with Visual Studio's compiler (x64 and ARM64) and started without ROMs by
+  sdlemu's build check since 2026-12-18; not yet run there by hand.
