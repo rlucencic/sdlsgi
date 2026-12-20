@@ -33,6 +33,7 @@ target_include_directories(sdlsgi PRIVATE
     src
     "${ESP32SGI_DIR}/components/sgi/include"
     "${ESP32SGI_DIR}/components/mips/include")
+target_compile_definitions(sdlsgi PRIVATE MIPS_III)
 # The R3010 follows FCR31's rounding mode through <fenv.h> (as esp32sgi's
 # components/mips/CMakeLists.txt)
 set_source_files_properties("${ESP32SGI_DIR}/components/mips/mips_fpu.c" PROPERTIES COMPILE_OPTIONS "${SDLEMU_STRICT_FP}")
