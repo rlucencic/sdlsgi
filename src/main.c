@@ -98,7 +98,7 @@ static char s_prom_file[256];
 static const sgi_prom_t *s_prom_known;
 
 static const char *const s_prom_names[] = {
-    "ip12prom.bin", "ip12prom.070-8088-xxx.u56", "ip12prom.070-8088-002.u56", "070-8088-001__a.u56", NULL,
+    "ip20prom.bin", "ip12prom.bin", "ip12prom.070-8088-xxx.u56", "ip12prom.070-8088-002.u56", "070-8088-001__a.u56", NULL,
 };
 
 static bool try_prom(sgi_model_t model, const char *name)
@@ -154,7 +154,8 @@ static char s_nvram_path[1024];
 
 static void nvram_load(void)
 {
-    snprintf(s_nvram_path, sizeof(s_nvram_path), "%s/sgi/ip12-nvram.bin", emu_data_dir());
+    snprintf(s_nvram_path, sizeof(s_nvram_path), "%s/sgi/%s-nvram.bin", emu_data_dir(),
+             settings.model == SGI_INDIGO_R4000 ? "ip20" : "ip12");
     FILE *f = fopen(s_nvram_path, "rb");
     uint8_t b[2 * IP12_NVRAM_WORDS];
     if (f && fread(b, 1, sizeof(b), f) == sizeof(b)) {
@@ -625,10 +626,16 @@ static bool start(void)
         emu_set_message(msg);
         return false;
     }
-    ip12_config_t cfg = { .prom = s_prom, .cache_mem = s_cache, .sram = s_sram, .nvram = s_nvram,
+    ip12_config_t cfg = { .model = settings.model, .prom = s_prom, .cache_mem = s_cache, .sram = s_sram, .nvram = s_nvram,
                           .log = machine_log, .serial_tx = serial_tx, .time_now = host_time,
                           .dsp = s_dsp, .audio_buf = s_dsp_audio, .dsp_ops = s_dsp_ops };
     sgi_storage_bus(cfg.scsi);
+    /* The IP20 PROM treats an empty removable direct-access target
+     * as the first hard disk, then faults while building its ARCS tree.
+     * Configure the optional floppy at power-on only with media present. */
+    if (settings.model == SGI_INDIGO_R4000 && !sgi_storage_path(SGI_DRIVE_FLOPPY_0)) {
+        cfg.scsi[sgi_storage_id(SGI_DRIVE_FLOPPY_0)] = NULL;
+    }
     if (!ip12_memory_banks(settings.ram_mb, cfg.bank_mb)) {
         emu_set_message("No Indigo has that much memory.");
         return false;
@@ -664,7 +671,7 @@ static bool start(void)
     s_frame_rem = 0;
     s_running = true;
 #if EMUDBG_ENABLED
-    s_dbg_cpu = (emudbg_cpu_t){ .name = "R3000A", .arch = &emudbg_arch_mips, .core = &s_mach->cpu,
+    s_dbg_cpu = (emudbg_cpu_t){ .name = s_mach->cpu.model.mips3 ? "R4000" : "R3000A", .arch = &emudbg_arch_mips, .core = &s_mach->cpu,
                                 .peek = dbg_peek, .poke = dbg_poke, .ctx = s_mach };
     emudbg_set_machine(&s_dbg_machine);
 #endif
@@ -843,7 +850,7 @@ static void disks_sizes(void)
 
 enum { CHOICE_MODEL, CHOICE_MEMORY, CHOICE_GRAPHICS, CHOICE_NETWORK, CHOICES };
 
-static const char *const model_names[] = { "Indigo R3000", "" };
+static const char *const model_names[] = { "Indigo R3000", "Indigo R4000 (experimental)", "" };
 static const char *const default_names[] = { "-", "" };
 static const char *const graphics_names[] = { "None\nserial terminal", "LG1\n1024 x 768, 8 bits", "" };
 static const char *const network_names[] = { "Off", "On\nNAT, telnet 2323", "" };

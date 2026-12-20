@@ -33,7 +33,7 @@ void settings_defaults(int model)
 {
     settings.model = (uint8_t)(model < SGI_MODELS ? model : SGI_INDIGO_R3000);
     settings.ram_mb = 32;
-    settings.gfx = 1;
+    settings.gfx = settings.model != SGI_INDIGO_R4000;
     settings.net = 1;
 }
 
