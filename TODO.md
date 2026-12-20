@@ -28,7 +28,10 @@ The machine's roadmap is esp32sgi's ([../esp32sgi/TODO.md](../esp32sgi/TODO.md))
   DSP at the second; the idle desktop 100% of real time at 14% of a core (2% with the DSP held in
   reset: the DSP's ~12%), electropaint full screen 100% at 60 pictures a second, 79-81% of a core
   (72% before the DSP). SDL's queue ran dry now and then at the idle desktop (~once in 25 s; never in
-  70 s of electropaint): not looked into (the dummy driver's timing, or the emulation's frames).
+  70 s of electropaint): confirmed 2026-12-20 on Pi 5 with PipeWire (`63 ms queued, rate -0.002%, ran dry 0 times` over 32 s) — the earlier ~25 s dry count was the dummy audio driver's timing.
+- Done 2026-12-20: the debugger hook (sdlemu's emudbg) for MIPS (`mips_dbg.c`: 32-bit addresses,
+  PC/nPC/SR/Cause/EPC/HI/LO/zero-ra/clocks, disassembly, breakpoints, delay-slot-aware `next`/`out`,
+  kseg0/kseg1 RAM peek/poke; checked live against the Indigo PROM over TCP, and `smoke.py sgi` passed on Pi 5).
 - In sdlemu's build matrix and smoke test since 2026-12-05 (`ci_build.sh --run sgi`);
   built by sdlemu's macOS job since then, and its smoke test passed on the
   Mac (2026-12-19: the PROM's picture the Pi's).

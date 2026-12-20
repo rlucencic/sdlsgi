@@ -34,6 +34,8 @@
 #include "sgi_storage.h"
 #include "term.h"
 #include "usernet.h"
+#include "emudbg.h"
+#include "mips_dbg.h"
 
 static const char *TAG = "main";
 
@@ -563,6 +565,51 @@ static void net_poll(void)
     }
 }
 
+static void render_line(int y, uint16_t *dst);
+
+#if EMUDBG_ENABLED
+static uint8_t dbg_peek(void *ctx, uint32_t addr)
+{
+    int b = ip12_peek(ctx, addr);
+    return b >= 0 ? (uint8_t)b : 0xFF;
+}
+
+static void dbg_poke(void *ctx, uint32_t addr, uint8_t v)
+{
+    ip12_poke(ctx, addr, v);
+}
+
+static void dbg_where(char *buf, size_t len)
+{
+    snprintf(buf, len, "clk %llu", (unsigned long long)s_mach->cpu.clk);
+}
+
+static void dbg_reset(void)
+{
+    if (s_running) {
+        ip12_reset(s_mach, IP12_RESET_POWER);
+    }
+}
+
+static void dbg_screen(int *w, int *h)
+{
+    *w = 1024;
+    *h = 768;
+}
+
+static emudbg_cpu_t s_dbg_cpu;
+static const emudbg_machine_t s_dbg_machine = {
+    .name = "SGI IRIS Indigo",
+    .cpus = &s_dbg_cpu,
+    .cpu_count = 1,
+    .where = dbg_where,
+    .reset = dbg_reset,
+    .screen = dbg_screen,
+    .render_line = render_line,
+    .type = type_text,
+};
+#endif
+
 static bool start(void)
 {
     const sgi_model_info_t *m = sgi_model_info(settings.model);
@@ -616,6 +663,11 @@ static bool start(void)
     ip12_init(s_mach, &cfg);
     s_frame_rem = 0;
     s_running = true;
+#if EMUDBG_ENABLED
+    s_dbg_cpu = (emudbg_cpu_t){ .name = "R3000A", .arch = &emudbg_arch_mips, .core = &s_mach->cpu,
+                                .peek = dbg_peek, .poke = dbg_poke, .ctx = s_mach };
+    emudbg_set_machine(&s_dbg_machine);
+#endif
     s_show_gfx = false;
     show(true);
     EMU_LOGI(TAG, "%s, %u MB (banks %u, %u, %u MB), boot PROM %s: %s", m->name, (unsigned)settings.ram_mb,
