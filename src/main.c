@@ -383,6 +383,11 @@ static uint8_t s_mods;
 
 static void hid_key(uint8_t usage, bool pressed)
 {
+#ifdef __APPLE__
+    if (usage == 0x64) {
+        usage = 0x35;
+    }
+#endif
     if (s_show_gfx) {
         int code = sgikbd_from_hid(usage);
         if (code >= 0) {
