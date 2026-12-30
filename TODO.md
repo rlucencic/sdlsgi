@@ -37,3 +37,8 @@ The machine's roadmap is esp32sgi's ([../esp32sgi/TODO.md](../esp32sgi/TODO.md))
   Mac (2026-12-19: the PROM's picture the Pi's).
 - Windows: built with Visual Studio's compiler (x64 and ARM64) and started without ROMs by
   sdlemu's build check since 2026-12-18; not yet run there by hand.
+
+## Roadmap (2026-12-30)
+
+- [ ] Bring up SGI Indy (IP22, R4000/R4400, Newport XL24 graphics).
+- [ ] Add `ip20prom.bin` smoke coverage on `robert-pi5`.
