@@ -40,5 +40,5 @@ The machine's roadmap is esp32sgi's ([../esp32sgi/TODO.md](../esp32sgi/TODO.md))
 
 ## Roadmap (2026-12-30)
 
-- [ ] Bring up SGI Indy (IP22, R4000/R4400, Newport XL24 graphics).
+- [x] Bring up SGI Indy (IP22, R4000/R4400, Newport XL24 graphics). (Done 2026-12-30: implemented `SGI_INDY` IP24/IP22 chipset (`ip22.c` — R4600 MIPS III, MC, HPC3 SCSI0/ENET/93CS56/DS1286/HAL2, IOC2 Z85230/8042/INT3/8254) and Newport XL24 (`newport.c` — REX3 2D/24-bit RGB + DCB VC2/CMAP/XMAP9) gated on `MIPS_III`, wired into `sdlsgi` + `docs/indy.md`; verified with synthetic MIPS III boot PROM `test_ip22` and `smoke.py sgi ip20`; drop `ip24prom.bin` / `ip22prom.bin` into `~/sdlemu/sgi/roms/` for live PROM boot.)
 - [x] Add `ip20prom.bin` smoke coverage on `robert-pi5`. (Done 2026-12-30: copied `ip20prom.bin` to `robert-pi5:~/sdlemu/sgi/roms/` and verified `smoke.py ip20` passes in 19.5 s.)

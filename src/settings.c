@@ -22,9 +22,21 @@ static const memory_t s_mem_ip12[] = {
     { 96, "96 MB" },
 };
 
+static const memory_t s_mem_ip22[] = {
+    { 16, "16 MB" },
+    { 32, "32 MB" },
+    { 48, "48 MB" },
+    { 64, "64 MB" },
+    { 96, "96 MB" },
+    { 128, "128 MB" },
+};
+
 const memory_t *settings_memories(int model, int *count)
 {
-    (void)model;
+    if (model == SGI_INDY) {
+        *count = (int)(sizeof(s_mem_ip22) / sizeof(s_mem_ip22[0]));
+        return s_mem_ip22;
+    }
     *count = (int)(sizeof(s_mem_ip12) / sizeof(s_mem_ip12[0]));
     return s_mem_ip12;
 }

@@ -29,6 +29,8 @@
 #include "emu/emu.h"
 #include "emu/log.h"
 #include "ip12.h"
+#include "ip22.h"
+#include "newport.h"
 #include "settings.h"
 #include "sgi.h"
 #include "sgi_storage.h"
@@ -51,10 +53,15 @@ static uint64_t mono_us(void)
 
 static uint8_t *s_ram;
 static ip12_t *s_mach;
+static ip22_t *s_indy;
+static void *s_indy_cache;
+static newport_t *s_newport;
+static uint32_t *s_newport_fb;
+static bool s_is_indy;
 static lg1_t *s_gfx;                    /* LG1 and its memory (1 MB of video RAM, the VC1's 32 KB) */
 static uint8_t *s_gfx_mem;
 static uint8_t *s_gfx_frames;           /* the copies of its picture the presenter shows (lg1_frames()) */
-static bool s_show_gfx;                 /* the window shows LG1's screen (else the terminal); keys follow */
+static bool s_show_gfx;                 /* the window shows LG1/Newport's screen (else the terminal); keys follow */
 static void *s_cache;
 static uint32_t *s_sram;
 static dsp56k_t *s_dsp;                 /* the DSP56001 and its sound on the way out */
@@ -66,9 +73,11 @@ static uint32_t s_frame_rem;
 static void reserve_memory(void)
 {
     settings_load();
-    s_ram = calloc(1, 96u << 20);
+    s_ram = calloc(1, 128u << 20);
     s_mach = calloc(1, sizeof(*s_mach));
+    s_indy = calloc(1, sizeof(*s_indy));
     s_cache = calloc(1, ip12_cache_bytes());
+    s_indy_cache = calloc(1, ip22_cache_bytes());
     s_sram = calloc(IP12_SRAM_WORDS, sizeof(uint32_t));
     s_dsp = calloc(1, sizeof(*s_dsp));
     s_dsp_audio = calloc(IP12_AUDIO_FRAMES * 2, sizeof(int16_t));
@@ -76,8 +85,10 @@ static void reserve_memory(void)
     s_gfx = calloc(1, sizeof(*s_gfx));
     s_gfx_mem = malloc(LG1_MEM_BYTES);
     s_gfx_frames = malloc(LG1_FRAME_BYTES);
-    EMU_LOGI(TAG, "RAM 96 MB %s", s_ram && s_mach && s_cache && s_sram && s_gfx && s_gfx_mem && s_gfx_frames ? "ok" :
-             "MISSING");
+    s_newport = calloc(1, sizeof(*s_newport));
+    s_newport_fb = calloc(1, NEWPORT_FB_BYTES);
+    EMU_LOGI(TAG, "RAM 128 MB %s", s_ram && s_mach && s_indy && s_cache && s_indy_cache && s_sram &&
+             s_gfx && s_gfx_mem && s_gfx_frames && s_newport && s_newport_fb ? "ok" : "MISSING");
 }
 
 /* The SCSI drives (sgi_storage.h): images read and written in place, no
@@ -98,6 +109,7 @@ static char s_prom_file[256];
 static const sgi_prom_t *s_prom_known;
 
 static const char *const s_prom_names[] = {
+    "ip24prom.bin", "ip22prom.bin", "ip24prom.070-9101-011.bin", "ip22prom.070-1367-012.bin",
     "ip20prom.bin", "ip12prom.bin", "ip12prom.070-8088-xxx.u56", "ip12prom.070-8088-002.u56", "070-8088-001__a.u56", NULL,
 };
 
@@ -154,8 +166,9 @@ static char s_nvram_path[1024];
 
 static void nvram_load(void)
 {
-    snprintf(s_nvram_path, sizeof(s_nvram_path), "%s/sgi/%s-nvram.bin", emu_data_dir(),
-             settings.model == SGI_INDIGO_R4000 ? "ip20" : "ip12");
+    const char *tag = settings.model == SGI_INDY ? "ip24" :
+                      settings.model == SGI_INDIGO_R4000 ? "ip20" : "ip12";
+    snprintf(s_nvram_path, sizeof(s_nvram_path), "%s/sgi/%s-nvram.bin", emu_data_dir(), tag);
     FILE *f = fopen(s_nvram_path, "rb");
     uint8_t b[2 * IP12_NVRAM_WORDS];
     if (f && fread(b, 1, sizeof(b), f) == sizeof(b)) {
@@ -186,7 +199,8 @@ static void nvram_load(void)
 
 static void nvram_save(void)
 {
-    if (!s_running || !ip12_nvram_changed(s_mach) || !s_nvram_path[0]) {
+    bool dirty = s_is_indy ? ip22_nvram_changed(s_indy) : ip12_nvram_changed(s_mach);
+    if (!s_running || !dirty || !s_nvram_path[0]) {
         return;
     }
     uint8_t b[2 * IP12_NVRAM_WORDS];
@@ -287,8 +301,11 @@ static void type_text(const char *text)
 static void type_drain(void)
 {
     emu_mutex_lock(&s_type_mutex);
-    while (s_type_tail != s_type_head &&
-           ip12_serial_input(s_mach, IP12_PORT1, (uint8_t)s_type_buf[s_type_tail % sizeof(s_type_buf)])) {
+    while (s_type_tail != s_type_head) {
+        uint8_t ch = (uint8_t)s_type_buf[s_type_tail % sizeof(s_type_buf)];
+        bool ok = s_is_indy ? ip22_serial_input(s_indy, IP22_PORT1, ch)
+                            : ip12_serial_input(s_mach, IP12_PORT1, ch);
+        if (!ok) break;
         s_type_tail++;
     }
     emu_mutex_unlock(&s_type_mutex);
@@ -303,7 +320,8 @@ static bool typing(void)
     busy = busy || s_keys_head != s_keys_tail;
     emu_mutex_unlock(&s_in_mutex);
     if (!busy && s_running) {
-        const z8530_channel_t *c = &s_mach->scc[1].z.ch[Z8530_B];
+        const z8530_channel_t *c = s_is_indy ? &s_indy->scc.z.ch[Z8530_B]
+                                             : &s_mach->scc[1].z.ch[Z8530_B];
         busy = c->rx_head != c->rx_tail || c->rx_n > 0;
     }
     return busy;
@@ -352,10 +370,18 @@ static void input_drain(void)
     emu_mutex_lock(&s_in_mutex);
     if (s_keys_tail != s_keys_head) {                   /* one key stroke a frame */
         int k = s_keys[s_keys_tail++ % (sizeof(s_keys) / sizeof(s_keys[0]))];
-        ip12_key(s_mach, k & 0xFF, !(k & 0x100));
+        if (s_is_indy) {
+            ip22_ps2_key(s_indy, (uint8_t)(k & 0xFF), !(k & 0x100));
+        } else {
+            ip12_key(s_mach, k & 0xFF, !(k & 0x100));
+        }
     }
     if (s_mouse_moved) {
-        ip12_mouse(s_mach, s_mouse_dx, s_mouse_dy, s_mouse_buttons);
+        if (s_is_indy) {
+            ip22_ps2_mouse(s_indy, s_mouse_dx, s_mouse_dy, s_mouse_buttons);
+        } else {
+            ip12_mouse(s_mach, s_mouse_dx, s_mouse_dy, s_mouse_buttons);
+        }
         s_mouse_dx = s_mouse_dy = 0;
         s_mouse_moved = false;
     }
@@ -365,7 +391,7 @@ static void input_drain(void)
 /* The keys held on the Indigo's keyboard let go (the view changed) */
 static void keys_release(void)
 {
-    if (!s_running) {
+    if (!s_running || s_is_indy) {
         return;
     }
     for (int c = 0; c < SGIKBD_KEYS; c++) {
@@ -375,9 +401,8 @@ static void keys_release(void)
     }
 }
 
-/* The keyboard: with LG1 shown, the Indigo's own (HID usages at SGI's
- * places); else keys as the terminal on serial port 1 sends them (a US
- * layout)
+/* The keyboard: with LG1/Newport shown, the machine's own keyboard;
+ * else keys as the terminal on serial port 1 sends them (a US layout)
  */
 static uint8_t s_mods;
 
@@ -389,9 +414,13 @@ static void hid_key(uint8_t usage, bool pressed)
     }
 #endif
     if (s_show_gfx) {
-        int code = sgikbd_from_hid(usage);
-        if (code >= 0) {
-            key_push(code, pressed);
+        if (s_is_indy) {
+            key_push(usage, pressed);
+        } else {
+            int code = sgikbd_from_hid(usage);
+            if (code >= 0) {
+                key_push(code, pressed);
+            }
         }
         return;
     }
@@ -566,7 +595,10 @@ static void net_poll(void)
     usernet_poll(s_net, (uint32_t)(mono_us() / 1000));
     const uint8_t *f;
     int n;
-    while ((n = usernet_peek(s_net, &f)) > 0 && ip12_net_receive(s_mach, f, n) != IP12_NET_BUSY) {
+    while ((n = usernet_peek(s_net, &f)) > 0) {
+        int rc = s_is_indy ? ip22_net_receive(s_indy, f, n)
+                           : ip12_net_receive(s_mach, f, n);
+        if (rc == IP12_NET_BUSY) break;
         usernet_pop(s_net);
     }
 }
@@ -576,31 +608,34 @@ static void render_line(int y, uint16_t *dst);
 #if EMUDBG_ENABLED
 static uint8_t dbg_peek(void *ctx, uint32_t addr)
 {
-    int b = ip12_peek(ctx, addr);
+    int b = s_is_indy ? ip22_peek(ctx, addr) : ip12_peek(ctx, addr);
     return b >= 0 ? (uint8_t)b : 0xFF;
 }
 
 static void dbg_poke(void *ctx, uint32_t addr, uint8_t v)
 {
-    ip12_poke(ctx, addr, v);
+    if (s_is_indy) ip22_poke(ctx, addr, v);
+    else ip12_poke(ctx, addr, v);
 }
 
 static void dbg_where(char *buf, size_t len)
 {
-    snprintf(buf, len, "clk %llu", (unsigned long long)s_mach->cpu.clk);
+    uint64_t clk = s_is_indy ? s_indy->cpu.clk : s_mach->cpu.clk;
+    snprintf(buf, len, "clk %llu", (unsigned long long)clk);
 }
 
 static void dbg_reset(void)
 {
     if (s_running) {
-        ip12_reset(s_mach, IP12_RESET_POWER);
+        if (s_is_indy) ip22_reset(s_indy);
+        else ip12_reset(s_mach, IP12_RESET_POWER);
     }
 }
 
 static void dbg_screen(int *w, int *h)
 {
-    *w = 1024;
-    *h = 768;
+    *w = (s_is_indy && s_show_gfx) ? NEWPORT_WIDTH : 1024;
+    *h = (s_is_indy && s_show_gfx) ? NEWPORT_HEIGHT : 768;
 }
 
 static emudbg_cpu_t s_dbg_cpu;
@@ -620,7 +655,8 @@ static bool start(void)
 {
     const sgi_model_info_t *m = sgi_model_info(settings.model);
     static char msg[640];
-    if (!s_ram || !s_mach || !s_cache || !s_sram || !s_dsp || !s_dsp_audio || !s_gfx || !s_gfx_mem) {
+    if (!s_ram || !s_mach || !s_indy || !s_cache || !s_indy_cache || !s_sram || !s_dsp ||
+        !s_dsp_audio || !s_gfx || !s_gfx_mem || !s_newport || !s_newport_fb) {
         emu_set_message("Not enough memory for the workstation.");
         return false;
     }
@@ -630,6 +666,59 @@ static bool start(void)
                  (unsigned)(m->prom_bytes >> 10), emu_rom_dir());
         emu_set_message(msg);
         return false;
+    }
+    s_is_indy = (settings.model == SGI_INDY);
+    if (s_is_indy) {
+        ip22_config_t cfg = {
+            .prom = s_prom, .cache_mem = s_indy_cache, .nvram = s_nvram,
+            .log = machine_log, .serial_tx = serial_tx, .time_now = host_time,
+        };
+        sgi_storage_bus(cfg.scsi);
+        if (!sgi_storage_path(SGI_DRIVE_FLOPPY_0)) {
+            cfg.scsi[sgi_storage_id(SGI_DRIVE_FLOPPY_0)] = NULL;
+        }
+        if (!ip22_memory_banks(settings.ram_mb, cfg.bank_mb)) {
+            emu_set_message("No Indy has that much memory.");
+            return false;
+        }
+        memset(s_ram, 0, 128u << 20);
+        size_t off = 0;
+        for (int i = 0; i < IP22_BANKS; i++) {
+            if (cfg.bank_mb[i]) {
+                cfg.bank_ram[i] = s_ram + off;
+                off += (size_t)cfg.bank_mb[i] << 20;
+            }
+        }
+        nvram_load();
+        nvram_console(settings.gfx != 0);
+        if (settings.gfx) {
+            newport_init(s_newport, s_newport_fb);
+            cfg.gfx = s_newport;
+        }
+        term_init(&s_term, 1024, 768, 0xC618, 0x0000);
+        if (settings.net) {
+            net_start();
+            if (s_net) {
+                cfg.net_send = net_send;
+                cfg.net_buf = s_net_buf;
+            }
+        } else {
+            net_stop();
+        }
+        ip22_init(s_indy, &cfg);
+        s_frame_rem = 0;
+        s_running = true;
+#if EMUDBG_ENABLED
+        s_dbg_cpu = (emudbg_cpu_t){ .name = "R4600", .arch = &emudbg_arch_mips, .core = &s_indy->cpu,
+                                    .peek = dbg_peek, .poke = dbg_poke, .ctx = s_indy };
+        emudbg_set_machine(&s_dbg_machine);
+#endif
+        s_show_gfx = false;
+        show(true);
+        EMU_LOGI(TAG, "%s, %u MB (banks %u, %u, %u, %u MB), boot PROM %s: %s", m->name, (unsigned)settings.ram_mb,
+                 cfg.bank_mb[0], cfg.bank_mb[1], cfg.bank_mb[2], cfg.bank_mb[3], s_prom_file,
+                 s_prom_known ? s_prom_known->banner : "a dump not known");
+        return true;
     }
     ip12_config_t cfg = { .model = settings.model, .prom = s_prom, .cache_mem = s_cache, .sram = s_sram, .nvram = s_nvram,
                           .log = machine_log, .serial_tx = serial_tx, .time_now = host_time,
@@ -691,7 +780,8 @@ static bool start(void)
 static void reset(void)
 {
     if (s_running) {
-        ip12_reset(s_mach, IP12_RESET_SYSRESET);
+        if (s_is_indy) ip22_reset(s_indy);
+        else ip12_reset(s_mach, IP12_RESET_SYSRESET);
     }
 }
 
@@ -738,46 +828,62 @@ static void run_frame(void)
     if (!s_running) {
         return;
     }
-    uint32_t hz = s_mach->info->cpu_hz;
+    uint32_t hz = s_is_indy ? s_indy->info->cpu_hz : s_mach->info->cpu_hz;
     uint64_t clocks = (hz + s_frame_rem) / 60;
     s_frame_rem = (hz + s_frame_rem) % 60;
     type_drain();
     input_drain();
     sgi_storage_poll((uint64_t)mono_us());
     net_poll();
-    uint64_t t0_us = s_mach->cpu.clk / s_mach->clk_us;
-    ip12_run(s_mach, s_mach->cpu.clk + clocks);
-    audio_frame(t0_us);
+    if (s_is_indy) {
+        ip22_run(s_indy, s_indy->cpu.clk + clocks);
+        s_frame_audio_n = 0;
+        s_frame_audio_pos = 0;
+    } else {
+        uint64_t t0_us = s_mach->cpu.clk / s_mach->clk_us;
+        ip12_run(s_mach, s_mach->cpu.clk + clocks);
+        audio_frame(t0_us);
+    }
 }
 
-/* 1024 x 768 at 60 Hz: LG1's screen, or the terminal on serial port 1 in
- * as many pixels
- */
+/* 1024 x 768 at 60 Hz (LG1 / terminal), or 1280 x 1024 (Newport XL24) */
 static void screen_mode(emu_screen_t *mode)
 {
-    mode->width = 1024;
-    mode->height = 768;
+    if (s_is_indy && s_show_gfx) {
+        mode->width = NEWPORT_WIDTH;
+        mode->height = NEWPORT_HEIGHT;
+    } else {
+        mode->width = 1024;
+        mode->height = 768;
+    }
     mode->hz = 60;
 }
 
 static uint32_t screen_signature(void)
 {
-    return s_show_gfx ? lg1_signature(s_gfx) : term_signature(&s_term) ^ 0x9E3779B9u;
+    if (s_show_gfx) {
+        return s_is_indy ? newport_signature(s_newport) : lg1_signature(s_gfx);
+    }
+    return term_signature(&s_term) ^ 0x9E3779B9u;
 }
 
 static void render_line(int y, uint16_t *dst)
 {
     if (s_show_gfx) {
-        lg1_render_line(s_gfx, y, dst);
+        if (s_is_indy) newport_render_line(s_newport, y, dst);
+        else lg1_render_line(s_gfx, y, dst);
     } else {
         term_render_line(&s_term, y, dst);
     }
 }
 
-/* LG1's rows by their changes; the terminal's all at once */
+/* LG1/Newport rows by their changes; the terminal's all at once */
 static uint32_t line_key(int y)
 {
-    return s_show_gfx ? lg1_line_key(s_gfx, y) : term_signature(&s_term) ^ 0x9E3779B9u;
+    if (s_show_gfx) {
+        return s_is_indy ? newport_line_key(s_newport, y) : lg1_line_key(s_gfx, y);
+    }
+    return term_signature(&s_term) ^ 0x9E3779B9u;
 }
 
 /* ---- The data folder: sgi/ (its roms/ the boot PROM's): images for the
@@ -855,9 +961,10 @@ static void disks_sizes(void)
 
 enum { CHOICE_MODEL, CHOICE_MEMORY, CHOICE_GRAPHICS, CHOICE_NETWORK, CHOICES };
 
-static const char *const model_names[] = { "Indigo R3000", "Indigo R4000 (experimental)", "" };
+static const char *const model_names[] = { "Indigo R3000", "Indigo R4000", "Indy (IP24)", "" };
 static const char *const default_names[] = { "-", "" };
 static const char *const graphics_names[] = { "None\nserial terminal", "LG1\n1024 x 768, 8 bits", "" };
+static const char *const indy_graphics_names[] = { "None\nserial terminal", "Newport XL24\n1280 x 1024, 24 bits", "" };
 static const char *const network_names[] = { "Off", "On\nNAT, telnet 2323", "" };
 
 static int network_get(void)
@@ -934,6 +1041,9 @@ static const char *const *choice_names(int i)
         s_memory_names[n < 7 ? n : 7] = "";
         return s_memory_names;
     }
+    if (i == CHOICE_GRAPHICS) {
+        return settings.model == SGI_INDY ? indy_graphics_names : graphics_names;
+    }
     return NULL;
 }
 
@@ -952,7 +1062,7 @@ static uint32_t s_mips_x100;
 static void every_second(void)
 {
     if (s_running) {
-        uint64_t n = s_mach->cpu.insns;
+        uint64_t n = s_is_indy ? s_indy->cpu.insns : s_mach->cpu.insns;
         s_mips_x100 = (uint32_t)((n - s_insns_before) / 10000);
         s_insns_before = n;
     }
@@ -970,7 +1080,8 @@ static void drives_status(emu_json_t *j)
         snprintf(detail, sizeof(detail), "SCSI ID %d: %s %s", sgi_storage_id(d),
                  t->drive.vendor ? t->drive.vendor : "", t->drive.product ? t->drive.product : "");
         uint64_t free_bytes, size = sgi_storage_space(d, &free_bytes);
-        bool light = s_running && s_mach->scsi.connected && s_mach->scsi.t == t;
+        const wd33c93_t *wd = s_is_indy ? &s_indy->scsi : &s_mach->scsi;
+        bool light = s_running && wd->connected && wd->t == t;
         const char *name = disks_name(d);
         emu_json_drive_space(j, sgi_storage_drive_name(d), name, sgi_storage_write_protected(d), light, t->reads,
                              t->writes, scsi_present(t) ? detail : NULL, free_bytes, size);
@@ -985,10 +1096,15 @@ static void status(emu_json_t *j, int section)
     }
     const sgi_model_info_t *m = sgi_model_info(settings.model);
     char text[512];
-    snprintf(text, sizeof(text), "%s (%s): %s, %u MB, %s, audio: the DSP56001 %s at %u Hz", m->name, m->board,
-             m->cpu, (unsigned)settings.ram_mb, settings.gfx ? "LG1 graphics" : "no graphics",
-             !s_running ? "stopped" : s_dsp->in_reset ? "held in reset" : "running",
-             s_running ? ip12_audio_rate(s_mach) : 0);
+    if (settings.model == SGI_INDY) {
+        snprintf(text, sizeof(text), "%s (%s): %s, %u MB, %s", m->name, m->board, m->cpu,
+                 (unsigned)settings.ram_mb, settings.gfx ? "Newport XL24 graphics" : "no graphics");
+    } else {
+        snprintf(text, sizeof(text), "%s (%s): %s, %u MB, %s, audio: the DSP56001 %s at %u Hz", m->name, m->board,
+                 m->cpu, (unsigned)settings.ram_mb, settings.gfx ? "LG1 graphics" : "no graphics",
+                 !s_running ? "stopped" : s_dsp->in_reset ? "held in reset" : "running",
+                 s_running ? ip12_audio_rate(s_mach) : 0);
+    }
     emu_json_row(j, "System", text);
     if (s_running && s_net) {
         usernet_stats_t ns;
@@ -1013,12 +1129,18 @@ static void status(emu_json_t *j, int section)
         emu_json_row(j, "Network", settings.net ? "On, but usernet couldn't start (the log says why)" : "Off: nothing on the Ethernet");
     }
     if (s_running && settings.gfx) {
-        snprintf(text, sizeof(text), "LG1: video %s, %u REX commands, %u pixels drawn; showing %s", 
-                 lg1_video_on(s_gfx) ? "on" : "off", (unsigned)s_gfx->draws, (unsigned)s_gfx->pixels,
-                 s_show_gfx ? "its screen" : "the serial terminal (V)");
+        if (s_is_indy) {
+            snprintf(text, sizeof(text), "Newport XL24: video %s, %u REX3 commands, %llu pixels drawn; showing %s",
+                     newport_video_on(s_newport) ? "on" : "off", (unsigned)s_newport->draws,
+                     (unsigned long long)s_newport->pixels, s_show_gfx ? "its screen" : "the serial terminal (V)");
+        } else {
+            snprintf(text, sizeof(text), "LG1: video %s, %u REX commands, %u pixels drawn; showing %s",
+                     lg1_video_on(s_gfx) ? "on" : "off", (unsigned)s_gfx->draws, (unsigned)s_gfx->pixels,
+                     s_show_gfx ? "its screen" : "the serial terminal (V)");
+        }
         emu_json_row(j, "Graphics", text);
     }
-    if (s_running) {
+    if (s_running && !s_is_indy) {
         const sgikbd_t *k = &s_mach->kbd;
         snprintf(text, sizeof(text), "lights %s%s%s, auto-repeat %s, click %s, %u beeps; keys go to %s",
                  (k->lights & 1) ? "NUM " : "", (k->lights & 2) ? "CAPS " : "", (k->lights & 4) ? "SCROLL " : "",
@@ -1027,7 +1149,7 @@ static void status(emu_json_t *j, int section)
         emu_json_row(j, "Keyboard", text);
     }
     uint32_t free_kb, total_kb, user_kb;
-    if (s_running && sgi_storage_irix_memory(s_mach, &free_kb, &total_kb, &user_kb)) {
+    if (s_running && !s_is_indy && sgi_storage_irix_memory(s_mach, &free_kb, &total_kb, &user_kb)) {
         snprintf(text, sizeof(text), "IRIX: %u KB of %u KB free <span class=\"dim\">(its kernel's freemem; "
                  "%u KB for programs, the rest the kernel's)</span>", (unsigned)free_kb, (unsigned)total_kb,
                  (unsigned)user_kb);
@@ -1040,19 +1162,23 @@ static void status(emu_json_t *j, int section)
     }
     emu_json_row(j, "Boot PROM", text);
     if (s_running) {
-        const mips_t *c = &s_mach->cpu;
-        snprintf(text, sizeof(text), "PC %08X, Status %08X; %u.%02u million instructions a second, %llu resets, "
-                 "console LED %s", (unsigned)c->pc, (unsigned)c->status, (unsigned)(s_mips_x100 / 100),
-                 (unsigned)(s_mips_x100 % 100), (unsigned long long)s_mach->resets, ip12_led(s_mach) ? "on" : "off");
+        const mips_t *c = s_is_indy ? &s_indy->cpu : &s_mach->cpu;
+        uint64_t resets = s_is_indy ? s_indy->resets : s_mach->resets;
+        snprintf(text, sizeof(text), "PC %08X, Status %08X; %u.%02u million instructions a second, %llu resets%s",
+                 (unsigned)c->pc, (unsigned)c->status, (unsigned)(s_mips_x100 / 100),
+                 (unsigned)(s_mips_x100 % 100), (unsigned long long)resets,
+                 s_is_indy ? "" : (ip12_led(s_mach) ? ", console LED on" : ", console LED off"));
         emu_json_row(j, "CPU", text);
     }
 }
 
 static void console_info(char *buf, size_t len)
 {
-    snprintf(buf, len, "PC %08X insns %llu MIPS %u.%02u resets %llu", s_running ? (unsigned)s_mach->cpu.pc : 0,
-             s_running ? (unsigned long long)s_mach->cpu.insns : 0ull, (unsigned)(s_mips_x100 / 100),
-             (unsigned)(s_mips_x100 % 100), s_running ? (unsigned long long)s_mach->resets : 0ull);
+    const mips_t *c = s_is_indy ? &s_indy->cpu : &s_mach->cpu;
+    uint64_t resets = s_is_indy ? s_indy->resets : s_mach->resets;
+    snprintf(buf, len, "PC %08X insns %llu MIPS %u.%02u resets %llu", s_running ? (unsigned)c->pc : 0,
+             s_running ? (unsigned long long)c->insns : 0ull, (unsigned)(s_mips_x100 / 100),
+             (unsigned)(s_mips_x100 % 100), s_running ? (unsigned long long)resets : 0ull);
 }
 
 static const emu_machine_t machine = {
