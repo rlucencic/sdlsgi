@@ -41,4 +41,4 @@ The machine's roadmap is esp32sgi's ([../esp32sgi/TODO.md](../esp32sgi/TODO.md))
 ## Roadmap (2026-12-30)
 
 - [ ] Bring up SGI Indy (IP22, R4000/R4400, Newport XL24 graphics).
-- [ ] Add `ip20prom.bin` smoke coverage on `robert-pi5`.
+- [x] Add `ip20prom.bin` smoke coverage on `robert-pi5`. (Done 2026-12-30: copied `ip20prom.bin` to `robert-pi5:~/sdlemu/sgi/roms/` and verified `smoke.py ip20` passes in 19.5 s.)
