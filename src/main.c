@@ -345,22 +345,75 @@ static void key_push(int code, bool down)
     emu_mutex_unlock(&s_in_mutex);
 }
 
+/* ASCII -> USB HID usage (US layout) for Indy PS/2 keyboard T command */
+static int hid_from_ascii(unsigned char c, bool *shift)
+{
+    *shift = false;
+    if (c >= 'a' && c <= 'z') return 0x04 + (c - 'a');
+    if (c >= 'A' && c <= 'Z') { *shift = true; return 0x04 + (c - 'A'); }
+    if (c >= '1' && c <= '9') return 0x1E + (c - '1');
+    if (c == '0') return 0x27;
+    switch (c) {
+    case '\r': case '\n': return 0x28;
+    case 0x1B: return 0x29;
+    case '\b': return 0x2A;
+    case '\t': return 0x2B;
+    case ' ':  return 0x2C;
+    case '-':  return 0x2D;
+    case '=':  return 0x2E;
+    case '[':  return 0x2F;
+    case ']':  return 0x30;
+    case '\\': return 0x31;
+    case ';':  return 0x33;
+    case '\'': return 0x34;
+    case '`':  return 0x35;
+    case ',':  return 0x36;
+    case '.':  return 0x37;
+    case '/':  return 0x38;
+    case '!':  *shift = true; return 0x1E;
+    case '@':  *shift = true; return 0x1F;
+    case '#':  *shift = true; return 0x20;
+    case '$':  *shift = true; return 0x21;
+    case '%':  *shift = true; return 0x22;
+    case '^':  *shift = true; return 0x23;
+    case '&':  *shift = true; return 0x24;
+    case '*':  *shift = true; return 0x25;
+    case '(':  *shift = true; return 0x26;
+    case ')':  *shift = true; return 0x27;
+    case '_':  *shift = true; return 0x2D;
+    case '+':  *shift = true; return 0x2E;
+    case '{':  *shift = true; return 0x2F;
+    case '}':  *shift = true; return 0x30;
+    case '|':  *shift = true; return 0x31;
+    case ':':  *shift = true; return 0x33;
+    case '"':  *shift = true; return 0x34;
+    case '~':  *shift = true; return 0x35;
+    case '<':  *shift = true; return 0x36;
+    case '>':  *shift = true; return 0x37;
+    case '?':  *shift = true; return 0x38;
+    default:   return -1;
+    }
+}
+
 /* Typed text as the keys a US keyboard types it with */
 static void key_text(const char *text)
 {
     for (; *text; text++) {
         bool shift;
-        int code = sgikbd_from_ascii(*text == '\n' ? '\r' : (unsigned char)*text, &shift);
+        int code = s_is_indy
+            ? hid_from_ascii((unsigned char)*text, &shift)
+            : sgikbd_from_ascii(*text == '\n' ? '\r' : (unsigned char)*text, &shift);
         if (code < 0) {
             continue;
         }
+        int sh_code = s_is_indy ? 0xE1 : 5;
         if (shift) {
-            key_push(5, true);
+            key_push(sh_code, true);
         }
         key_push(code, true);
         key_push(code, false);
         if (shift) {
-            key_push(5, false);
+            key_push(sh_code, false);
         }
     }
 }
