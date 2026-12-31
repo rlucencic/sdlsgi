@@ -548,7 +548,7 @@ static bool console_command(const char *line)
             a++;
         }
         show(*a ? *a == 'g' : !s_show_gfx);
-        emu_console_printf("showing %s\n", s_show_gfx ? "LG1's screen" : "the terminal on serial port 1");
+        emu_console_printf("showing %s\n", s_show_gfx ? (s_is_indy ? "Newport's screen" : "LG1's screen") : "the terminal on serial port 1");
         return true;
     }
     if (line[0] == 'K' && line[1] == ' ') {
